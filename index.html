@@ -751,17 +751,75 @@ End Sub</pre>
         try { localStorage.setItem(key, val); } catch (e) {}
     }
 
-    window.fileDataStore = {};
+    window.fileDataStore = window.fileDataStore || {};
+
+    // 파일명/문자열을 HTML 속성에 안전하게 표시
+    function escapeHtmlAttr(value) {
+        return String(value == null ? '' : value)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    // data URL, 순수 Base64 모두 처리하며 대용량 파일도 청크 단위로 Blob 생성
     window.downloadBase64File = function(dataId, fileName) {
         try {
-            const base64Data = window.fileDataStore[dataId];
-            if(!base64Data) return showToast("파일 정보를 찾을 수 없습니다.");
-            const arr = base64Data.split(','); const mime = arr[0].match(/:(.*?);/)[1]; const bstr = atob(arr[1]);
-            let n = bstr.length; const u8arr = new Uint8Array(n); while(n--) { u8arr[n] = bstr.charCodeAt(n); }
-            const blob = new Blob([u8arr], {type: mime}); const url = URL.createObjectURL(blob);
-            const a = document.createElement('a'); a.href = url; a.download = fileName || '다운로드파일'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-        } catch(e) { console.error(e); showToast("파일 다운로드 중 오류가 발생했습니다."); }
+            let source = window.fileDataStore[dataId];
+            if (!source || typeof source !== 'string') {
+                showToast("파일 정보를 찾을 수 없습니다. 계측기 탭을 새로고침한 뒤 다시 시도해주세요.");
+                return;
+            }
+
+            let mime = 'application/octet-stream';
+            let base64 = source;
+            const dataUrlMatch = source.match(/^data:([^;,]*)(;base64)?,([\s\S]*)$/i);
+
+            if (dataUrlMatch) {
+                mime = dataUrlMatch[1] || mime;
+                if (!dataUrlMatch[2]) {
+                    // Base64가 아닌 data URL은 원문을 Blob으로 변환
+                    const decoded = decodeURIComponent(dataUrlMatch[3]);
+                    const blob = new Blob([decoded], { type: mime });
+                    triggerBlobDownload(blob, fileName);
+                    return;
+                }
+                base64 = dataUrlMatch[3];
+            }
+
+            // 줄바꿈/공백 및 URL-safe Base64 정규화
+            base64 = base64.replace(/[\r\n\t ]/g, '').replace(/-/g, '+').replace(/_/g, '/');
+            if (!base64) throw new Error('파일 데이터가 비어 있습니다.');
+            while (base64.length % 4) base64 += '=';
+
+            const binary = atob(base64);
+            const parts = [];
+            const chunkSize = 1024 * 1024;
+            for (let offset = 0; offset < binary.length; offset += chunkSize) {
+                const slice = binary.slice(offset, offset + chunkSize);
+                const bytes = new Uint8Array(slice.length);
+                for (let i = 0; i < slice.length; i++) bytes[i] = slice.charCodeAt(i);
+                parts.push(bytes);
+            }
+            triggerBlobDownload(new Blob(parts, { type: mime }), fileName);
+        } catch (e) {
+            console.error('계측기 이력카드 다운로드 오류:', e);
+            showToast("파일 다운로드 중 오류가 발생했습니다: " + (e && e.message ? e.message : '파일 형식을 확인해주세요.'));
+        }
     };
+
+    function triggerBlobDownload(blob, fileName) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const safeName = String(fileName || '다운로드파일').replace(/[\\/:*?"<>|]/g, '_');
+        a.href = url;
+        a.download = safeName;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        // 일부 브라우저에서 클릭 직후 URL 해제 시 다운로드가 취소되는 문제 방지
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
 
     async function fetchFromSheet(sheetName) { try { const reqUrl = GAS_API_URL + "?sheetName=" + encodeURIComponent(sheetName); const response = await fetch(reqUrl); return await response.json(); } catch (error) { return []; } }
     async function sendToSheetRaw(payload) { 
@@ -3368,10 +3426,16 @@ End Sub</pre>
         if (masterInstFileRec && masterInstFileRec.fileData) {
             let href = masterInstFileRec.fileData; let name = masterInstFileRec.fileName || '종합_이력카드.xlsx';
             if(href.startsWith('http')) { 
-                masterContainer.innerHTML = `<a href="${href}" target="_blank" class="download-btn" style="padding: 10px 20px; font-size: 15px; border-radius: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">🔗 ${name} 열람 및 다운로드</a>`; 
+                // Google Drive의 직접 다운로드 엔드포인트( drive.usercontent.google.com )에서
+                // 404가 발생하는 경우를 피하고, 정상 미리보기 페이지로 연결합니다.
+                const driveIdMatch = href.match(/[?&]id=([a-zA-Z0-9_-]+)/) || href.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+                const safeOpenUrl = driveIdMatch
+                    ? `https://drive.google.com/file/d/${driveIdMatch[1]}/view`
+                    : href;
+                masterContainer.innerHTML = `<a href="${safeOpenUrl}" target="_blank" rel="noopener noreferrer" class="download-btn" style="padding: 10px 20px; font-size: 15px; border-radius: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">🔗 ${escapeHtmlAttr(name)} 열람 후 다운로드</a>`; 
             } else if (href.startsWith('data:')) { 
                 window.fileDataStore['master'] = href;
-                masterContainer.innerHTML = `<button onclick="downloadBase64File('master', '${name}')" class="download-btn" style="padding: 10px 20px; font-size: 15px; border-radius: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">⬇️ ${name} 다운로드</button>`; 
+                masterContainer.innerHTML = `<button onclick="downloadBase64File('master', decodeURIComponent('${encodeURIComponent(name)}'))" class="download-btn" style="padding: 10px 20px; font-size: 15px; border-radius: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">⬇️ ${escapeHtmlAttr(name)} 다운로드</button>`; 
             }
         } else { masterContainer.innerHTML = `<span style="color: #7f8c8d; font-weight: normal;">등록된 종합 엑셀파일이 없습니다.</span>`; }
 
