@@ -3429,10 +3429,12 @@ End Sub</pre>
                 // Google Drive의 직접 다운로드 엔드포인트( drive.usercontent.google.com )에서
                 // 404가 발생하는 경우를 피하고, 정상 미리보기 페이지로 연결합니다.
                 const driveIdMatch = href.match(/[?&]id=([a-zA-Z0-9_-]+)/) || href.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+
                 const safeOpenUrl = driveIdMatch
-                    ? `https://drive.google.com/file/d/${driveIdMatch[1]}/view`
+                    ? `https://drive.google.com/uc?export=download&id=${driveIdMatch[1]}`
                     : href;
-                masterContainer.innerHTML = `<a href="${safeOpenUrl}" target="_blank" rel="noopener noreferrer" class="download-btn" style="padding: 10px 20px; font-size: 15px; border-radius: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">🔗 ${escapeHtmlAttr(name)} 열람 후 다운로드</a>`; 
+                
+                masterContainer.innerHTML = `<a href="${safeOpenUrl}" target="_blank" rel="noopener noreferrer" class="download-btn" style="padding: 10px 20px; font-size: 15px; border-radius: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">⬇️ ${escapeHtmlAttr(name)} 다운로드</a>`; 
             } else if (href.startsWith('data:')) { 
                 window.fileDataStore['master'] = href;
                 masterContainer.innerHTML = `<button onclick="downloadBase64File('master', decodeURIComponent('${encodeURIComponent(name)}'))" class="download-btn" style="padding: 10px 20px; font-size: 15px; border-radius: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">⬇️ ${escapeHtmlAttr(name)} 다운로드</button>`; 
