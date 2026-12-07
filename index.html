@@ -745,6 +745,13 @@ End Sub</pre>
             </div>
             <div id="aiReportContentDoe" class="ai-report-content"></div>
         </div>
+        <!-- 💡 추가된 판정 및 분석 기준 가이드 -->
+        <h3 style="margin-top: 30px; color: #2c3e50; font-size: 20px;">🚨 [실험계획법(DOE) 판정 및 분석 가이드]</h3>
+        <p style="color: #495057; line-height: 1.6; font-weight: bold; background: white; padding: 20px; border-radius: 8px; border: 1px solid #dee2e6;">
+            1) <b>주효과 (Main Effect)</b> : 특정 인자(온도, 압력 등)의 설정값이 변할 때 결과값(수율, 불량률 등)에 미치는 평균적인 영향 크기입니다.<br>
+            2) <b>교호작용 (Interaction)</b> : 두 개 이상의 인자가 결합하여 결과에 미치는 시너지 효과를 의미합니다. 교호작용이 강할수록 단순 단일 인자보다 인자 간의 조합 설정이 중요합니다.<br>
+            3) <b>P-value (유의확률)</b> : 통상적으로 <b>0.05 미만 (P < 0.05)</b>일 경우, 해당 인자가 공정에 미치는 영향이 통계적으로 확실한 '핵심 영향 인자'로 판정합니다.
+        </p>
     </div>
 </div>
 
@@ -3623,6 +3630,27 @@ End Sub</pre>
             btn.innerText = "🤖 DOE AI 분석 실행";
             btn.disabled = false;
         }
+    }
+
+    // 💡 DOE 양식 다운로드 함수
+    function downloadDoeTemplate() {
+        // 기본 엑셀 양식 데이터 구성 (샘플 데이터 포함)
+        const ws_data = [
+            ["실험번호", "인자A (온도)", "인자B (압력)", "인자C (시간)", "결과값 (수율)"],
+            [1, 100, 20, 5, 88.5],
+            [2, 100, 30, 10, 92.1],
+            [3, 200, 20, 10, 85.4],
+            [4, 200, 30, 5, 95.2]
+        ];
+        
+        // 내장된 XLSX 라이브러리를 활용하여 엑셀 파일 생성
+        const ws = XLSX.utils.aoa_to_sheet(ws_data);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "DOE_Template");
+        
+        // 파일 다운로드 실행
+        XLSX.writeFile(wb, "DOE_실험계획법_양식.xlsx");
+        showToast("DOE 분석용 엑셀 양식이 다운로드되었습니다.");
     }
 </script>
 </body>
