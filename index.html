@@ -326,6 +326,7 @@ End Sub</pre>
         <button class="tab-btn" onclick="openTab('customerTab', this)">고객사 8D Report</button>
         <button class="tab-btn active" id="tabBtnQms" onclick="openTab('qmsTab', this)">QMS/문서</button>
         <button class="tab-btn" onclick="openTab('instTab', this)">계측기 관리</button>
+        <button class="tab-btn" onclick="openTab('doeTab', this)">실험계획법(DOE)</button>
         <button class="action-btn no-print" onclick="window.print()" style="margin-left: auto; margin-bottom: -3px; background-color: #8e44ad; border-radius: 8px; font-size: 15px;">🖨️ 화면 인쇄</button>
     </div>
 
@@ -699,6 +700,50 @@ End Sub</pre>
                 </thead>
                 <tbody id="instTableBody"></tbody>
             </table>
+        </div>
+    </div>
+    <!-- 9. 실험계획법(DOE) 탭 -->
+    <div id="doeTab" class="tab-content">
+        <div class="controls" style="background:#f3e5f5; border:1px solid #ce93d8;">
+            <h3 style="margin:0 15px 0 0; color:#8e44ad; display:flex; align-items:center;">🧪 실험계획법(DOE) 분석</h3>
+            <div class="control-group">
+                <label>DOE 데이터 업로드 (.xlsx, .csv)</label>
+                <input type="file" id="excelFileDoe" accept=".xlsx, .xls, .csv" />
+            </div>
+            <div class="control-group">
+                <label>분석 목적</label>
+                <select id="goalSelectDoe">
+                    <option value="optimize">최적 조건 도출 (주효과 및 교호작용)</option>
+                    <option value="screening">주요 인자 선별 (Screening)</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="controls ai-controls" id="aiControlsGroupDoe">
+            <div class="control-group" style="flex: 1;">
+                <label style="color: #1565c0;">🔑 Gemini API 키</label>
+                <input type="password" id="geminiApiKeyDoe" placeholder="API Key 입력">
+            </div>
+            <button onclick="generateAIReportDoe()" class="ai-btn" id="btnRunDoeAI">🤖 DOE AI 분석 실행</button>
+        </div>
+
+        <div class="metrics-grid" id="doeMetricsArea" style="display: none;">
+            <div class="metric-card">
+                <h3>최우수 영향 인자</h3>
+                <p id="txt-doe-main-factor">-</p>
+            </div>
+            <div class="metric-card highlight">
+                <h3>예상 최적 조건</h3>
+                <p id="txt-doe-best-condition">-</p>
+            </div>
+        </div>
+
+        <div id="aiReportAreaDoe" class="ai-report-area hidden">
+            <div class="ai-header-bar" onclick="toggleAiReport('aiReportContentDoe', 'iconDoe')">
+                <h3>💡 AI 리포트 (실험계획법 분석)</h3>
+                <span id="iconDoe" class="ai-toggle-icon">▼</span>
+            </div>
+            <div id="aiReportContentDoe" class="ai-report-content"></div>
         </div>
     </div>
 </div>
@@ -3511,6 +3556,74 @@ End Sub</pre>
         });
     }
 
+    // ==========================================
+    // 💡 9. 실험계획법(DOE) 기능 스크립트
+    // ==========================================
+    async function generateAIReportDoe() {
+        const apiKey = document.getElementById('geminiApiKeyDoe').value;
+        const fileInput = document.getElementById('excelFileDoe');
+        const btn = document.getElementById('btnRunDoeAI');
+        const reportArea = document.getElementById('aiReportAreaDoe');
+        const contentArea = document.getElementById('aiReportContentDoe');
+        const goal = document.getElementById('goalSelectDoe').value;
+
+        if (!apiKey) {
+            showToast("API 키를 입력해주세요.");
+            return;
+        }
+        if (!fileInput.files.length) {
+            showToast("분석할 DOE 엑셀/CSV 데이터를 먼저 업로드해주세요.");
+            return;
+        }
+
+        btn.innerText = "🤖 분석 중...";
+        btn.disabled = true;
+
+        try {
+            // 지시하신 3.5 flash lite 모델을 적용합니다.
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`;
+            
+            const promptContext = `
+                당신은 제조 품질 전문 데이터 분석가입니다. 
+                사용자가 실험계획법(DOE) 데이터를 업로드했습니다. 
+                분석 목적: ${goal === 'optimize' ? '최적 조건 도출 (주효과 및 교호작용 분석)' : '주요 인자 선별'}
+                
+                다음 항목을 중점적으로 분석하여 마크다운 형식으로 보고서를 작성해주세요:
+                1. 주효과 (Main Effect) 요약
+                2. 교호작용 (Interaction) 분석 결과
+                3. 수율 및 품질 향상을 위한 공정 최적화 조건 제안
+            `;
+
+            const response = await fetch(apiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    contents: [{ parts: [{ text: promptContext }] }]
+                })
+            });
+
+            if (!response.ok) throw new Error("API 호출에 실패했습니다. 키가 정확한지 확인해주세요.");
+            
+            const data = await response.json();
+            const text = data.candidates[0].content.parts[0].text;
+
+            // 결과 화면 표시
+            reportArea.classList.remove('hidden');
+            contentArea.innerHTML = marked.parse(text); 
+            
+            document.getElementById('doeMetricsArea').style.display = "grid";
+            document.getElementById('txt-doe-main-factor').innerText = "분석 완료";
+            document.getElementById('txt-doe-best-condition').innerText = "AI 리포트 참조";
+            
+            showToast("DOE 분석이 완료되었습니다.");
+
+        } catch (error) {
+            showToast(error.message);
+        } finally {
+            btn.innerText = "🤖 DOE AI 분석 실행";
+            btn.disabled = false;
+        }
+    }
 </script>
 </body>
 </html>
