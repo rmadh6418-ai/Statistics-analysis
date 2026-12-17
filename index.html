@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <!-- 스마트폰 앱 설치(PWA) 강제 인식 코드 -->
-    <link rel="manifest" href='data:application/manifest+json;utf-8,{"name":"제조 품질 통합 대시보드","short_name":"품질 대시보드","start_url":".","display":"standalone","background_color":"%23f8f9fa","theme_color":"%2334495e","icons":[{"src":"https://cdn-icons-png.flaticon.com/512/2621/2621040.png","sizes":"512x512","type":"image/png"}]}'>
+    <link rel="manifest" href='data:application/manifest+json;utf-8,{"name":"제조 품질 통합 대시보드","short_name":"품질 대시보드","start_url":".","display":"standalone","background_color":"#f8f9fa","theme_color":"#34495e","icons":[{"src":"https://cdn-icons-png.flaticon.com/512/2621/2621040.png","sizes":"512x512","type":"image/png"}]}'>
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -259,7 +259,7 @@
     Dim http As Object, ws As Worksheet, payload As String
     Dim docNo As String, estDate As String, revDate As String, reason As String
     Dim gasUrl As String
-    gasUrl = "https://script.google.com/macros/s/AKfycbyLEh7YQkCkVfGsIRzDat-RlplUosdSvaSwFbd53mtedOMMhUX3hOeBywaFFPN764XJ/exec"
+    gasUrl = "https://script.google.com/macros/s/AKfycbyCUtrbOvdwQ2ULnybOc-zMWfwjcpnzEC1-YL9d-oSrJYbRt5yDugd0j_Jnu3Oa_Swm/exec"
     
     Set http = CreateObject("MSXML2.ServerXMLHTTP.6.0")
     Dim count As Integer: count = 0
@@ -876,16 +876,7 @@ End Sub</pre>
         setTimeout(() => URL.revokeObjectURL(url), 10000);
     }
 
-    // 1) 캐시 방지 파라미터 추가 (수정 직후 새로고침 시 최신 데이터 즉시 수신)
-    async function fetchFromSheet(sheetName) {
-        try {
-            const reqUrl = GAS_API_URL + "?sheetName=" + encodeURIComponent(sheetName) + "&t=" + Date.now();
-            const response = await fetch(reqUrl, { cache: 'no-store' });
-            return await response.json();
-        } catch (error) {
-            return [];
-        }
-    }
+    async function fetchFromSheet(sheetName) { try { const reqUrl = GAS_API_URL + "?sheetName=" + encodeURIComponent(sheetName); const response = await fetch(reqUrl); return await response.json(); } catch (error) { return []; } }
     async function sendToSheetRaw(payload) { 
         try { const res = await fetch(GAS_API_URL, { redirect: 'follow', method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) }); return await res.json(); }
         catch (err) { showToast(`통신 에러가 발생했습니다. (${err.message})`); throw err; }
@@ -1110,21 +1101,15 @@ End Sub</pre>
 
     function saveQmsLiveExcelUrl() {
         const rawUrl = document.getElementById('qmsLiveExcelUrl').value.trim();
+        if (!rawUrl) return showToast("연동할 구글 스프레드시트 공유 링크 또는 엑셀 URL을 입력해주세요.");
         safeSetStorage('QMS_LIVE_EXCEL_URL', rawUrl);
-        if (!rawUrl) {
-            refreshQmsFromCloud();
-            return showToast("외부 링크 연동을 해제하고 클라우드(GAS) 최신 데이터로 동기화했습니다.");
-        }
         syncFromRemoteQmsExcel(true);
     }
 
     async function syncFromRemoteQmsExcel(showFeedback = false) {
         const rawUrl = document.getElementById('qmsLiveExcelUrl') ? document.getElementById('qmsLiveExcelUrl').value.trim() : '';
         if (!rawUrl) {
-            if (showFeedback) {
-                await refreshQmsFromCloud();
-                showToast("구글 클라우드(GAS)에서 최신 QMS 시트 데이터를 동기화했습니다!");
-            }
+            if (showFeedback) showToast("현재 내장된 47개 시트가 최신 상태로 표시되고 있습니다. 외부 구글시트 자동연동 시 상단에 링크를 입력하세요.");
             return;
         }
         const fetchUrl = convertToExportXlsxUrl(rawUrl);
@@ -1147,7 +1132,7 @@ End Sub</pre>
                 badge.innerText = `✅ 2026_TST_품질환경경영시스템_프로세스.xlsx (총 ${qmsWorkbookSheets.length}개 시트 분리 연동 완료)`;
             }
             if (showFeedback) {
-                showToast(`원격 주소 직접 연결 안내: 구글 시트는 [링크가 있는 모든 사용자에게 공개] 또는 [웹에 게시]로 설정해주세요. (현재 내장된 시트 유지 중)`);
+                showToast(`원격 주소 직접 연결 안내: 구글 시트는 [링크가 있는 모든 사용자에게 공개] 또는 [웹에 게시]로 설정해주세요. (현재 내장된 47개 시트 유지 중)`);
             }
         }
     }
@@ -2038,14 +2023,7 @@ End Sub</pre>
                     if (block.title) {
                         html += `<div class="qms-section-banner">${escapeHtml(block.title)}</div>`;
                     }
-                    let colGroupHtml = '';
-                    let tableStyle = '';
-                    if (Array.isArray(block.colWidths) && block.colWidths.length > 0) {
-                        colGroupHtml = '<colgroup>' + block.colWidths.map(w => `<col style="width:${w}%;">`).join('') + '</colgroup>';
-                        const minW = block.colWidths.length >= 10 ? Math.min(block.colWidths.length * 85, 1350) : 0;
-                        tableStyle = minW > 0 ? ` style="table-layout:fixed; min-width:${minW}px;"` : ` style="table-layout:fixed;"`;
-                    }
-                    html += `<div class="qms-form-table-wrap"><table class="qms-form-table"${tableStyle}>${colGroupHtml}<tbody>`;
+                    html += `<div class="qms-form-table-wrap"><table class="qms-form-table"><tbody>`;
                     block.rows.forEach(rowCells => {
                         html += `<tr>`;
                         rowCells.forEach(cellItem => {
@@ -3013,94 +2991,9 @@ End Sub</pre>
         const deletedIds = getDeletedQmsDocIds();
         qmsWorkbookSheets = qmsWorkbookSheets.filter(s => !deletedIds.has(String(s.id)));
         const remoteList = await fetchFromSheet('QMS');
-
-        const normName = (str) => String(str || '').replace(/\s+/g, '').toLowerCase();
-        const remoteMap = {};
-
-        if (Array.isArray(remoteList)) {
-            remoteList.forEach(r => {
-                if (!r || !r.id || deletedIds.has(String(r.id))) return;
-
-                const rIsForm = (r.type === '품질양식' || r.workbookSource === '품질양식 표준서');
-                const rNameNorm = normName(r.name);
-
-                // 1순위: ID 일치 / 2순위: 시트명 + 분류(프로세스/양식) 일치
-                let target = qmsWorkbookSheets.find(s => String(s.id) === String(r.id));
-                if (!target && rNameNorm) {
-                    target = qmsWorkbookSheets.find(s =>
-                        normName(s.sheetName) === rNameNorm && isQualityFormSheet(s) === rIsForm
-                    );
-                }
-
-                // VBA에서 보낸 최신 sheetBody JSON 파싱
-                let parsedBody = null;
-                if (r.sheetBody) {
-                    try {
-                        parsedBody = (typeof r.sheetBody === 'string') ? JSON.parse(r.sheetBody) : r.sheetBody;
-                    } catch (e) {
-                        console.warn('sheetBody JSON 파싱 실패:', r.name, e);
-                    }
-                }
-
-                if (target) {
-                    if (r.docNo) target.docNo = r.docNo;
-                    if (r.rev !== undefined && r.rev !== '') target.rev = r.rev;
-                    if (r.date) { target.date = formatDateSafe(r.date); target.revDate = formatDateSafe(r.date); }
-                    if (r.reason) target.reason = r.reason;
-                    if (r.type) target.type = r.type;
-                    if (r.workbookSource) target.workbookSource = r.workbookSource;
-
-                    if (parsedBody && parsedBody.meta) {
-                        const m = parsedBody.meta;
-                        if (m.estDate) target.estDate = m.estDate;
-                        if (m.revDate) target.revDate = m.revDate;
-                        if (m.dept) target.dept = m.dept;
-                        if (m.manager) target.manager = m.manager;
-                        if (m.purpose) target.purpose = m.purpose;
-                        if (m.isoStd) target.isoStd = m.isoStd;
-                    }
-                    if (parsedBody && Array.isArray(parsedBody.blocks) && parsedBody.blocks.length > 0) {
-                        target.blocks = parsedBody.blocks;
-                    }
-                    remoteMap[String(target.id)] = r;
-                } else if (String(r.id).startsWith('QMS_SHEET_')) {
-                    const meta = (parsedBody && parsedBody.meta) ? parsedBody.meta : {};
-                    const newSheet = {
-                        id: String(r.id),
-                        sheetOrder: qmsWorkbookSheets.length + 1,
-                        workbookSource: r.workbookSource || (rIsForm ? '품질양식 표준서' : '프로세스 표준서'),
-                        sheetName: r.name || String(r.id),
-                        type: r.type || (rIsForm ? '품질양식' : '품질표준'),
-                        subType: r.type || (rIsForm ? '내부양식' : '품질표준'),
-                        docNo: r.docNo || '',
-                        name: r.name || String(r.id),
-                        rev: r.rev !== undefined && r.rev !== '' ? r.rev : 0,
-                        estDate: meta.estDate || formatDateSafe(r.date),
-                        revDate: meta.revDate || formatDateSafe(r.date),
-                        date: formatDateSafe(r.date),
-                        reason: r.reason || '',
-                        dept: meta.dept || '품질관리',
-                        manager: meta.manager || '',
-                        applyDept: '全부서',
-                        purpose: meta.purpose || '',
-                        scopeContent: r.name || '',
-                        isoStd: meta.isoStd || 'ISO9001 : 2015',
-                        pages: '1',
-                        writer: '',
-                        reviewer: '',
-                        approver: '',
-                        blocks: (parsedBody && Array.isArray(parsedBody.blocks)) ? parsedBody.blocks : []
-                    };
-                    qmsWorkbookSheets.push(newSheet);
-                    remoteMap[String(newSheet.id)] = r;
-                }
-            });
-        }
-
         const sheetDocs = qmsWorkbookSheets.map(s => ({
             id: s.id,
             sheetOrder: s.sheetOrder,
-            workbookSource: s.workbookSource,
             type: s.type,
             subType: s.subType || s.type,
             docNo: s.docNo,
@@ -3111,17 +3004,19 @@ End Sub</pre>
             reason: s.reason,
             isExcelSheet: true
         }));
-
-        const mergedSheets = sheetDocs.map(sd => remoteMap[sd.id] ? { ...sd, ...remoteMap[sd.id], id: sd.id, isExcelSheet: true } : sd);
-        const extraRemote = Array.isArray(remoteList)
-            ? remoteList.filter(r => r && r.id && !deletedIds.has(String(r.id)) && !String(r.id).startsWith('QMS_SHEET_'))
+        const remoteMap = {};
+        if (Array.isArray(remoteList)) {
+            remoteList.forEach(r => { 
+                if (r && r.id && !deletedIds.has(String(r.id))) {
+                    remoteMap[String(r.id)] = r; 
+                }
+            });
+        }
+        const mergedSheets = sheetDocs.map(sd => remoteMap[sd.id] ? { ...sd, ...remoteMap[sd.id], isExcelSheet: true } : sd);
+        const extraRemote = Array.isArray(remoteList) 
+            ? remoteList.filter(r => r && r.id && !deletedIds.has(String(r.id)) && !String(r.id).startsWith('QMS_SHEET_')) 
             : [];
-
         qmsDocData = [...mergedSheets, ...extraRemote];
-
-        renderQmsCategoryPills();
-        renderQmsSheetTabs();
-        if (qmsActiveSheetId) renderQmsActiveSheetDetail(qmsActiveSheetId);
         renderQmsDocTable();
         updateQmsCountsAndBadges();
     }
