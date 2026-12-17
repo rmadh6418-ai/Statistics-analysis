@@ -2021,7 +2021,14 @@ End Sub</pre>
                     if (block.title) {
                         html += `<div class="qms-section-banner">${escapeHtml(block.title)}</div>`;
                     }
-                    html += `<div class="qms-form-table-wrap"><table class="qms-form-table"><tbody>`;
+                    let colGroupHtml = '';
+                    let tableStyle = '';
+                    if (Array.isArray(block.colWidths) && block.colWidths.length > 0) {
+                        colGroupHtml = '<colgroup>' + block.colWidths.map(w => `<col style="width:${w}%;">`).join('') + '</colgroup>';
+                        const minW = block.colWidths.length >= 10 ? Math.min(block.colWidths.length * 85, 1350) : 0;
+                        tableStyle = minW > 0 ? ` style="table-layout:fixed; min-width:${minW}px;"` : ` style="table-layout:fixed;"`;
+                    }
+                    html += `<div class="qms-form-table-wrap"><table class="qms-form-table"${tableStyle}>${colGroupHtml}<tbody>`;
                     block.rows.forEach(rowCells => {
                         html += `<tr>`;
                         rowCells.forEach(cellItem => {
