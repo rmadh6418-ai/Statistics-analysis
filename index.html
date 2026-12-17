@@ -1108,8 +1108,9 @@ End Sub</pre>
 
     async function syncFromRemoteQmsExcel(showFeedback = false) {
         const rawUrl = document.getElementById('qmsLiveExcelUrl') ? document.getElementById('qmsLiveExcelUrl').value.trim() : '';
+        // 외부 URL이 비어있으면 GAS 클라우드(엑셀 VBA 배포본)에서 최신 시트를 즉시 동기화
         if (!rawUrl) {
-            if (showFeedback) showToast("현재 내장된 47개 시트가 최신 상태로 표시되고 있습니다. 외부 구글시트 자동연동 시 상단에 링크를 입력하세요.");
+            await refreshQmsFromCloud(showFeedback);
             return;
         }
         const fetchUrl = convertToExportXlsxUrl(rawUrl);
@@ -1127,12 +1128,9 @@ End Sub</pre>
                 showToast(`최신 배포본 엑셀에서 총 ${parsedCount}개 시트를 각각 분리하여 성공적으로 동기화했습니다!`);
             }
         } catch (err) {
-            if (badge) {
-                badge.style.background = '#27ae60';
-                badge.innerText = `✅ 2026_TST_품질환경경영시스템_프로세스.xlsx (총 ${qmsWorkbookSheets.length}개 시트 분리 연동 완료)`;
-            }
+            updateQmsCountsAndBadges();
             if (showFeedback) {
-                showToast(`원격 주소 직접 연결 안내: 구글 시트는 [링크가 있는 모든 사용자에게 공개] 또는 [웹에 게시]로 설정해주세요. (현재 내장된 47개 시트 유지 중)`);
+                showToast(`원격 주소 직접 연결 안내: 구글 시트는 [링크가 있는 모든 사용자에게 공개] 또는 [웹에 게시]로 설정해주세요.`);
             }
         }
     }
@@ -2987,38 +2985,166 @@ End Sub</pre>
     let qmsDocData = [];
     let editQmsId = null; 
 
-    async function refreshQmsFromCloud() {
+    async function refreshQmsFromCloud(showFeedback = false) {
         const deletedIds = getDeletedQmsDocIds();
         qmsWorkbookSheets = qmsWorkbookSheets.filter(s => !deletedIds.has(String(s.id)));
+
+        const badge = document.getElementById('qmsSyncStatusBadge');
+        if (showFeedback && badge) {
+            badge.style.background = '#e67e22';
+            badge.innerText = '🔄 구글 클라우드(엑셀 VBA 배포본)에서 최신 시트를 불러오는 중...';
+        }
+
         const remoteList = await fetchFromSheet('QMS');
-        const sheetDocs = qmsWorkbookSheets.map(s => ({
-            id: s.id,
-            sheetOrder: s.sheetOrder,
-            type: s.type,
-            subType: s.subType || s.type,
-            docNo: s.docNo,
-            name: s.sheetName,
-            rev: s.rev,
-            date: s.date,
-            estDate: s.estDate,
-            reason: s.reason,
-            isExcelSheet: true
-        }));
-        const remoteMap = {};
-        if (Array.isArray(remoteList)) {
-            remoteList.forEach(r => { 
-                if (r && r.id && !deletedIds.has(String(r.id))) {
-                    remoteMap[String(r.id)] = r; 
+        const normName = (v) => String(v || '').replace(/\s+/g, '').toLowerCase();
+        const matchedRemoteIds = new Set();
+        let syncedBodyCount = 0;
+
+        if (Array.isArray(remoteList) && remoteList.length > 0) {
+            remoteList.forEach(r => {
+                if (!r || !r.id || deletedIds.has(String(r.id))) return;
+
+                const rId = String(r.id);
+                const rName = String(r.name || '').trim();
+                const rIsForm = (r.type === '품질양식' || r.workbookSource === '품질양식 표준서');
+                const rDate = formatDateSafe(r.date);
+
+                // 엑셀 VBA가 보낸 시트 본문(JSON) 파싱
+                let parsedBody = null;
+                if (r.sheetBody && typeof r.sheetBody === 'string' && r.sheetBody.trim().startsWith('{')) {
+                    try {
+                        parsedBody = JSON.parse(r.sheetBody);
+                    } catch (e) {
+                        console.warn('QMS 본문 JSON 파싱 실패:', rName, e);
+                    }
+                }
+
+                // 1) 기존 시트 탐색 (ID 일치 → 시트명+분류 일치 → 시트명 일치 순)
+                let targetSheet = qmsWorkbookSheets.find(s => String(s.id) === rId);
+                if (!targetSheet && rName) {
+                    targetSheet = qmsWorkbookSheets.find(s =>
+                        normName(s.sheetName) === normName(rName) && isQualityFormSheet(s) === rIsForm
+                    );
+                }
+                if (!targetSheet && rName) {
+                    targetSheet = qmsWorkbookSheets.find(s => normName(s.sheetName) === normName(rName));
+                }
+
+                if (targetSheet) {
+                    matchedRemoteIds.add(rId);
+                    if (r.type) targetSheet.type = r.type;
+                    if (r.docNo) targetSheet.docNo = r.docNo;
+                    if (rName) {
+                        targetSheet.sheetName = rName;
+                        targetSheet.name = rName;
+                    }
+                    if (r.rev !== undefined && r.rev !== '') targetSheet.rev = r.rev;
+                    if (rDate && rDate !== '-') {
+                        targetSheet.date = rDate;
+                        targetSheet.revDate = rDate;
+                    }
+                    if (r.reason) targetSheet.reason = r.reason;
+                    if (r.workbookSource) targetSheet.workbookSource = r.workbookSource;
+
+                    // 엑셀 VBA로 배포된 최신 표 본문(blocks) 및 상단 헤더 정보 반영
+                    if (parsedBody && Array.isArray(parsedBody.blocks) && parsedBody.blocks.length > 0) {
+                        targetSheet.blocks = parsedBody.blocks;
+                        syncedBodyCount++;
+                        if (parsedBody.meta) {
+                            const m = parsedBody.meta;
+                            if (m.estDate && m.estDate !== '-') targetSheet.estDate = m.estDate;
+                            if (m.revDate && m.revDate !== '-') targetSheet.revDate = m.revDate;
+                            if (m.dept) targetSheet.dept = m.dept;
+                            if (m.manager) targetSheet.manager = m.manager;
+                            if (m.purpose) targetSheet.purpose = m.purpose;
+                            if (m.scopeContent) targetSheet.scopeContent = m.scopeContent;
+                            if (m.applyDept) targetSheet.applyDept = m.applyDept;
+                            if (m.isoStd) targetSheet.isoStd = m.isoStd;
+                            if (m.pages) targetSheet.pages = m.pages;
+                        }
+                    }
+                } else if (parsedBody || rId.startsWith('QMS_SHEET_')) {
+                    // 2) 엑셀에서 새로 추가해 배포한 신규 시트를 상단 시트열람 뷰어에 자동 추가
+                    matchedRemoteIds.add(rId);
+                    const m = (parsedBody && parsedBody.meta) ? parsedBody.meta : {};
+                    const newOrder = qmsWorkbookSheets.length + 1;
+                    const newSheetObj = {
+                        id: rId,
+                        sheetOrder: newOrder,
+                        workbookSource: r.workbookSource || (rIsForm ? '품질양식 표준서' : '프로세스 표준서'),
+                        sheetName: rName || r.docNo || rId,
+                        name: rName || r.docNo || rId,
+                        type: r.type || (rIsForm ? '품질양식' : '품질표준'),
+                        subType: rIsForm ? '내부양식' : (r.type || '품질표준'),
+                        docNo: r.docNo || rId,
+                        rev: (r.rev !== undefined && r.rev !== '') ? r.rev : 0,
+                        estDate: m.estDate || rDate || '-',
+                        revDate: m.revDate || rDate || '-',
+                        date: (rDate && rDate !== '-') ? rDate : new Date().toISOString().split('T')[0],
+                        reason: r.reason || (rIsForm ? '품질양식 신규 등록' : '프로세스 신규 등록'),
+                        dept: m.dept || '품질관리',
+                        manager: m.manager || '품질관리 황용 과장',
+                        applyDept: m.applyDept || '全부서',
+                        purpose: m.purpose || `${rName} 표준 및 기록 관리`,
+                        scopeContent: m.scopeContent || rName,
+                        isoStd: m.isoStd || 'ISO9001 & 14001 : 2015',
+                        pages: m.pages || '1',
+                        writer: m.writer || '황용 과장',
+                        reviewer: m.reviewer || '품질경영부서장',
+                        approver: m.approver || '최고경영자',
+                        blocks: (parsedBody && Array.isArray(parsedBody.blocks)) ? parsedBody.blocks : []
+                    };
+                    qmsWorkbookSheets.push(newSheetObj);
+                    if (newSheetObj.blocks.length > 0) syncedBodyCount++;
                 }
             });
         }
-        const mergedSheets = sheetDocs.map(sd => remoteMap[sd.id] ? { ...sd, ...remoteMap[sd.id], isExcelSheet: true } : sd);
-        const extraRemote = Array.isArray(remoteList) 
-            ? remoteList.filter(r => r && r.id && !deletedIds.has(String(r.id)) && !String(r.id).startsWith('QMS_SHEET_')) 
+
+        // 하단 문서/양식 목록 데이터 재구성
+        const sortedWorkbook = qmsWorkbookSheets.slice().sort((a, b) => getQmsSortPriority(a) - getQmsSortPriority(b));
+        const sheetDocs = sortedWorkbook.map(s => {
+            const matchedRemote = Array.isArray(remoteList)
+                ? remoteList.find(r => r && (String(r.id) === String(s.id) || normName(r.name) === normName(s.sheetName)))
+                : null;
+            return {
+                id: s.id,
+                sheetOrder: s.sheetOrder,
+                workbookSource: s.workbookSource,
+                type: s.type,
+                subType: s.subType || s.type,
+                docNo: s.docNo,
+                name: s.sheetName,
+                rev: s.rev,
+                date: s.date,
+                estDate: s.estDate,
+                reason: s.reason,
+                fileData: matchedRemote ? (matchedRemote.fileData || '') : '',
+                fileName: matchedRemote ? (matchedRemote.fileName || '') : '',
+                isExcelSheet: true
+            };
+        });
+
+        const extraRemote = Array.isArray(remoteList)
+            ? remoteList.filter(r => r && r.id && !deletedIds.has(String(r.id)) && !matchedRemoteIds.has(String(r.id)) && !String(r.id).startsWith('QMS_SHEET_'))
             : [];
-        qmsDocData = [...mergedSheets, ...extraRemote];
+
+        qmsDocData = [...sheetDocs, ...extraRemote];
+
+        if (!qmsActiveSheetId && qmsWorkbookSheets.length > 0) {
+            qmsActiveSheetId = qmsWorkbookSheets[0].id;
+        }
+
+        // 상단 시트열람 뷰어 + 하단 목록 + 카운트 배지 전체 갱신
+        renderQmsCategoryPills();
+        renderQmsSheetTabs();
+        if (qmsActiveSheetId) renderQmsActiveSheetDetail(qmsActiveSheetId);
         renderQmsDocTable();
         updateQmsCountsAndBadges();
+
+        if (badge) badge.style.background = '#27ae60';
+        if (showFeedback) {
+            showToast(`클라우드 최신본 동기화 완료! (표 본문 반영 시트: ${syncedBodyCount}개)`);
+        }
     }
 
     async function initQmsTab() {
